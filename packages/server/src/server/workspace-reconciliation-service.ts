@@ -17,8 +17,14 @@ import {
 import { workspaceIdsForProjects } from "./workspace-directory.js";
 import { deriveProjectKey } from "./project-key.js";
 
-const DEFAULT_RESCAN_INTERVAL_MS = 5 * 60_000;
+export const DEFAULT_WORKSPACE_RECONCILIATION_INTERVAL_MS = 5 * 60_000;
 const DEFAULT_DEBOUNCE_MS = 100;
+
+export function resolveWorkspaceReconciliationIntervalMs(
+  intervalMs: number | null | undefined,
+): number | null {
+  return intervalMs === undefined ? DEFAULT_WORKSPACE_RECONCILIATION_INTERVAL_MS : intervalMs;
+}
 
 export type ProjectUpdate =
   | { kind: "upsert"; project: PersistedProjectRecord }
@@ -93,7 +99,7 @@ export interface WorkspaceReconciliationServiceOptions {
   onWorkspacesChanged?: (workspaceIds: string[]) => Promise<void>;
   watchProjectRoot?: ProjectRootWatch;
   clock?: ReconciliationClock;
-  rescanIntervalMs?: number;
+  intervalMs?: number | null;
   debounceMs?: number;
 }
 
@@ -124,11 +130,11 @@ export class WorkspaceReconciliationService {
   private readonly onWorkspacesChanged: ((workspaceIds: string[]) => Promise<void>) | null;
   private readonly watchProjectRoot: ProjectRootWatch;
   private readonly clock: ReconciliationClock;
-  private readonly rescanIntervalMs: number;
+  private intervalMs: number | null;
   private readonly debounceMs: number;
   private readonly watchers: Array<{ rootPath: string; watcher: ProjectRootWatcher }> = [];
   private unsubscribeRegistry: (() => void) | null = null;
-  private rescanTimer: ReconciliationTimer | null = null;
+  private intervalTimer: ReconciliationTimer | null = null;
   private debounceTimer: ReconciliationTimer | null = null;
   private disposed = false;
   private started = false;
@@ -147,7 +153,7 @@ export class WorkspaceReconciliationService {
     this.onWorkspacesChanged = options.onWorkspacesChanged ?? null;
     this.watchProjectRoot = options.watchProjectRoot ?? watchProjectRoot;
     this.clock = options.clock ?? systemClock;
-    this.rescanIntervalMs = options.rescanIntervalMs ?? DEFAULT_RESCAN_INTERVAL_MS;
+    this.intervalMs = resolveWorkspaceReconciliationIntervalMs(options.intervalMs);
     this.debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   }
 
@@ -171,21 +177,40 @@ export class WorkspaceReconciliationService {
         }
       }) ?? null;
     await this.syncProjectRootWatches();
-    this.rescanTimer = this.clock.setInterval(
-      () => this.reconcileObservedGitMetadata("full"),
-      this.rescanIntervalMs,
-    );
-    this.rescanTimer.unref?.();
+    this.startIntervalTimer();
+  }
+
+  setIntervalMs(intervalMs: number | null): void {
+    if (this.intervalMs === intervalMs) return;
+    this.intervalMs = intervalMs;
+    if (!this.started || this.disposed) return;
+    this.stopIntervalTimer();
+    this.startIntervalTimer();
   }
 
   dispose(): void {
     this.disposed = true;
     this.unsubscribeRegistry?.();
     this.unsubscribeRegistry = null;
-    if (this.rescanTimer) this.clock.clearInterval(this.rescanTimer);
+    this.stopIntervalTimer();
     if (this.debounceTimer) this.clock.clearTimeout(this.debounceTimer);
     for (const { watcher } of this.watchers) watcher.close();
     this.watchers.length = 0;
+  }
+
+  private startIntervalTimer(): void {
+    if (this.intervalMs === null || this.intervalTimer || this.disposed) return;
+    this.intervalTimer = this.clock.setInterval(
+      () => this.reconcileObservedGitMetadata("full"),
+      this.intervalMs,
+    );
+    this.intervalTimer.unref?.();
+  }
+
+  private stopIntervalTimer(): void {
+    if (!this.intervalTimer) return;
+    this.clock.clearInterval(this.intervalTimer);
+    this.intervalTimer = null;
   }
 
   /** Reconciles mutable Git facts only; never archives missing records. */

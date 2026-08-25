@@ -25,6 +25,7 @@ describe("daemon Git process config", () => {
     expect(loadConfig(home, { env: {} }).git).toEqual({
       maxProcessesPerSecond: 64,
       maxProcessConcurrency: 8,
+      reconciliation: { intervalMs: 300_000 },
     });
   });
 
@@ -41,7 +42,20 @@ describe("daemon Git process config", () => {
     expect(loadConfig(home, { env: {} }).git).toEqual({
       maxProcessesPerSecond: 5,
       maxProcessConcurrency: 4,
+      reconciliation: { intervalMs: 300_000 },
     });
+  });
+
+  test("loads a disabled reconciliation interval", async () => {
+    const home = await createHome({
+      daemon: {
+        git: {
+          reconciliation: { intervalMs: null },
+        },
+      },
+    });
+
+    expect(loadConfig(home, { env: {} }).git?.reconciliation).toEqual({ intervalMs: null });
   });
 
   test("new environment variables override config.json", async () => {
@@ -64,6 +78,7 @@ describe("daemon Git process config", () => {
     ).toEqual({
       maxProcessesPerSecond: 12,
       maxProcessConcurrency: 6,
+      reconciliation: { intervalMs: 300_000 },
     });
   });
 

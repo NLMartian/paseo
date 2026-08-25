@@ -175,7 +175,10 @@ class ObservedPlacements {
   private started = false;
   private checkoutReadCount = 0;
 
-  constructor(private readonly specs: ProjectSpec[]) {
+  constructor(
+    private readonly specs: ProjectSpec[],
+    intervalMs: number | null = RESCAN_INTERVAL_MS,
+  ) {
     cleanupPaths.push(this.home);
     const logger = createTestLogger();
     this.projects = new ObservedProjectRegistry(path.join(this.home, "projects.json"), logger);
@@ -198,7 +201,7 @@ class ObservedPlacements {
       watchProjectRoot,
       clock: this.clock,
       debounceMs: DEBOUNCE_MS,
-      rescanIntervalMs: RESCAN_INTERVAL_MS,
+      intervalMs,
       onProjectUpdate: (update) => {
         this.projectEvents.push(update);
         this.lifecycleEvents.push(
@@ -275,6 +278,14 @@ class ObservedPlacements {
 
   async advanceBy(elapsedMs: number): Promise<void> {
     await this.clock.advanceBy(elapsedMs);
+  }
+
+  setIntervalMs(intervalMs: number | null): void {
+    this.service.setIntervalMs(intervalMs);
+  }
+
+  async reconcileNow(): Promise<void> {
+    await this.service.reconcileNow();
   }
 
   dispose(): void {
@@ -482,6 +493,55 @@ describe("observed workspace placement", () => {
 
     expect((await observed.placement("workspace-one"))?.archivedAt).toEqual(expect.any(String));
     expect(observed.workspaceBatches).toEqual([["workspace-one"]]);
+    observed.dispose();
+  });
+
+  test("disables and restores the periodic pass at runtime", async () => {
+    const observed = new ObservedPlacements(
+      [
+        {
+          id: "project-one",
+          root: "repo",
+          workspaces: [{ id: "workspace-one", cwd: "repo" }],
+        },
+      ],
+      null,
+    );
+    await observed.start();
+    await observed.deleteWorkspaceDirectory("workspace-one");
+
+    expect(observed.pendingTimers).toBe(0);
+    await observed.advanceBy(RESCAN_INTERVAL_MS * 2);
+    expect((await observed.placement("workspace-one"))?.archivedAt).toBeNull();
+
+    observed.setIntervalMs(RESCAN_INTERVAL_MS);
+    expect(observed.pendingTimers).toBe(1);
+    await observed.advanceBy(RESCAN_INTERVAL_MS);
+    expect((await observed.placement("workspace-one"))?.archivedAt).toEqual(expect.any(String));
+
+    observed.setIntervalMs(null);
+    expect(observed.pendingTimers).toBe(0);
+    observed.dispose();
+  });
+
+  test("keeps the explicit startup pass when the periodic pass is disabled", async () => {
+    const observed = new ObservedPlacements(
+      [
+        {
+          id: "project-one",
+          root: "repo",
+          workspaces: [{ id: "workspace-one", cwd: "repo" }],
+        },
+      ],
+      null,
+    );
+    await observed.start();
+    await observed.deleteWorkspaceDirectory("workspace-one");
+
+    await observed.reconcileNow();
+
+    expect((await observed.placement("workspace-one"))?.archivedAt).toEqual(expect.any(String));
+    expect(observed.pendingTimers).toBe(0);
     observed.dispose();
   });
 

@@ -139,7 +139,10 @@ import {
 import type { PaseoToolRuntimeContext } from "./agent/tools/types.js";
 import { ProviderSnapshotManager } from "./agent/provider-snapshot-manager.js";
 import { bootstrapWorkspaceRegistries } from "./workspace-registry-bootstrap.js";
-import { WorkspaceReconciliationService } from "./workspace-reconciliation-service.js";
+import {
+  resolveWorkspaceReconciliationIntervalMs,
+  WorkspaceReconciliationService,
+} from "./workspace-reconciliation-service.js";
 import {
   FileBackedProjectRegistry,
   FileBackedWorkspaceRegistry,
@@ -402,6 +405,7 @@ export interface PaseoDaemonConfig {
   git?: {
     maxProcessesPerSecond: number;
     maxProcessConcurrency: number;
+    reconciliation?: { intervalMs: number | null };
   };
   autoArchiveAfterMerge?: boolean;
   enableTerminalAgentHooks?: boolean;
@@ -527,6 +531,19 @@ function resolveExpressTrustProxySetting(config: PaseoDaemonConfig): true | stri
   return config.trustedProxies ?? ["loopback"];
 }
 
+function createInitialMutableGitConfig(
+  config: PaseoDaemonConfig,
+): NonNullable<MutableDaemonConfig["git"]> {
+  const processPolicy = config.git ?? resolveGitProcessPolicy({ env: process.env });
+  return {
+    maxProcessesPerSecond: processPolicy.maxProcessesPerSecond,
+    maxProcessConcurrency: processPolicy.maxProcessConcurrency,
+    reconciliation: {
+      intervalMs: resolveWorkspaceReconciliationIntervalMs(config.git?.reconciliation?.intervalMs),
+    },
+  };
+}
+
 function createInitialMutableDaemonConfig(config: PaseoDaemonConfig): MutableDaemonConfig {
   const providers = config.providerOverrides ?? {};
 
@@ -539,7 +556,7 @@ function createInitialMutableDaemonConfig(config: PaseoDaemonConfig): MutableDae
     ...(config.hostnames !== undefined ? { hostnames: config.hostnames } : {}),
     cors: { allowedOrigins: config.corsAllowedOrigins },
     trustedProxies: config.trustedProxies ?? ["loopback"],
-    git: config.git ?? resolveGitProcessPolicy({ env: process.env }),
+    git: createInitialMutableGitConfig(config),
     app: { baseUrl: config.appBaseUrl ?? "https://app.paseo.sh" },
     ...(config.providerCatalogRefreshTimeoutMs !== undefined
       ? { catalogRefreshTimeoutMs: config.providerCatalogRefreshTimeoutMs }
@@ -948,6 +965,7 @@ export async function createPaseoDaemon(
     workspaceRegistry,
     logger,
     workspaceGitService,
+    intervalMs: daemonConfigStore.get().git?.reconciliation?.intervalMs,
     onProjectUpdate: (update) => wsServer?.publishProjectUpdate(update),
     onWorkspaceArchived: teardownArchivedWorkspaceRuntime,
     onWorkspacesChanged: async (workspaceIds) => {
@@ -957,6 +975,11 @@ export async function createPaseoDaemon(
         logger,
       });
     },
+  });
+  daemonConfigStore.onFieldChange("git.reconciliation.intervalMs", (value) => {
+    if (value === null || typeof value === "number") {
+      workspaceReconciliation.setIntervalMs(value);
+    }
   });
   await workspaceReconciliation.start();
   void workspaceReconciliation.reconcileNow().catch((error) => {

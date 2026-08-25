@@ -8,6 +8,13 @@ import { loadPersistedConfig } from "./persisted-config.js";
 import type { PersistedConfig } from "./persisted-config.js";
 import type { MutableDaemonConfig } from "@getpaseo/protocol/messages";
 
+function reconciliationIntervalMs(
+  git: NonNullable<PersistedConfig["daemon"]>["git"],
+): number | null {
+  const intervalMs = git?.reconciliation?.intervalMs;
+  return intervalMs === undefined ? 300_000 : intervalMs;
+}
+
 function reloadableConfig(
   persisted: PersistedConfig,
   options: { relayEnabledFallback?: boolean } = {},
@@ -34,6 +41,9 @@ function reloadableConfig(
     git: {
       maxProcessesPerSecond: git.maxProcessesPerSecond ?? 64,
       maxProcessConcurrency: git.maxProcessConcurrency ?? 8,
+      reconciliation: {
+        intervalMs: reconciliationIntervalMs(git),
+      },
     },
     app: { baseUrl: "https://app.paseo.sh" },
     pluginsEnabled: persisted.pluginsEnabled ?? false,
@@ -925,7 +935,11 @@ describe("DaemonConfigStore reload", () => {
         ...persisted.daemon,
         listen: "127.0.0.1:7777",
         browserTools: { enabled: true },
-        git: { maxProcessesPerSecond: 12, maxProcessConcurrency: 3 },
+        git: {
+          maxProcessesPerSecond: 12,
+          maxProcessConcurrency: 3,
+          reconciliation: { intervalMs: null },
+        },
       },
     });
 
@@ -934,12 +948,17 @@ describe("DaemonConfigStore reload", () => {
         "daemon.browserTools.enabled",
         "daemon.git.maxProcessConcurrency",
         "daemon.git.maxProcessesPerSecond",
+        "daemon.git.reconciliation.intervalMs",
       ],
       restartRequiredPaths: ["daemon.listen"],
       overrideControlledPaths: [],
     });
     expect(store.get().browserTools.enabled).toBe(true);
-    expect(store.get().git).toEqual({ maxProcessesPerSecond: 12, maxProcessConcurrency: 3 });
+    expect(store.get().git).toEqual({
+      maxProcessesPerSecond: 12,
+      maxProcessConcurrency: 3,
+      reconciliation: { intervalMs: null },
+    });
   });
 
   test("applies the global plugin switch in both directions", () => {

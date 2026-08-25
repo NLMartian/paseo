@@ -300,6 +300,11 @@ Environment variables override `config.json`:
 after changing `config.json`. Environment changes require a daemon restart; the launch environment
 remains authoritative during reload.
 
+Workspace reconciliation runs every five minutes to converge persisted project and workspace
+placement with the filesystem. Set `daemon.git.reconciliation.intervalMs` to a positive interval in
+milliseconds, or `null` to disable the periodic pass. The daemon still reconciles once at startup.
+Changes apply through `paseo reload`.
+
 `agents.metadataGeneration.providers` controls the preferred structured-generation fallback order for daemon-side metadata tasks such as commit messages, PR text, branch names, and generated agent titles. Entries are tried first in the configured order, then Paseo falls through to dynamically discovered defaults and finally the current selection when available.
 
 Local speech model ids are intentionally narrow: STT uses `parakeet-tdt-0.6b-v2-int8`, TTS uses `kokoro-en-v0_19`, and turn detection uses the bundled Silero VAD model.

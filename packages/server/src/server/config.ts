@@ -24,6 +24,7 @@ import { resolveSpeechConfig } from "./speech/speech-config-resolver.js";
 import type { RequestedSpeechProviders } from "./speech/speech-types.js";
 import { mergeHostnames, parseHostnamesEnv, type HostnamesConfig } from "./hostnames.js";
 import { resolveGitProcessPolicy } from "../utils/git-process-scheduler.js";
+import { resolveWorkspaceReconciliationIntervalMs } from "./workspace-reconciliation-service.js";
 
 const DEFAULT_PORT = 6767;
 const DEFAULT_RELAY_ENDPOINT = "relay.paseo.sh:443";
@@ -89,14 +90,21 @@ function normalizeLogEnv(value: string | undefined): string | undefined {
   return value.trim().toLowerCase();
 }
 
-function resolveGitProcessConfig(
+function resolveGitConfig(
   env: NodeJS.ProcessEnv,
   persisted: ReturnType<typeof loadPersistedConfig>,
 ): NonNullable<PaseoDaemonConfig["git"]> {
-  return resolveGitProcessPolicy({
+  const processPolicy = resolveGitProcessPolicy({
     env,
     persisted: persisted.daemon?.git,
   });
+  const persistedIntervalMs = persisted.daemon?.git?.reconciliation?.intervalMs;
+  return {
+    ...processPolicy,
+    reconciliation: {
+      intervalMs: resolveWorkspaceReconciliationIntervalMs(persistedIntervalMs),
+    },
+  };
 }
 
 export type CliConfigOverrides = Partial<{
@@ -607,7 +615,7 @@ export function resolveConfigFromPersisted(
     mcpEnabled,
     mcpInjectIntoAgents,
     browserToolsEnabled,
-    git: resolveGitProcessConfig(env, persisted),
+    git: resolveGitConfig(env, persisted),
     autoArchiveAfterMerge,
     enableTerminalAgentHooks: persisted.daemon?.enableTerminalAgentHooks ?? false,
     appendSystemPrompt,

@@ -330,7 +330,7 @@ the daemon-global Git process limits in `$PASEO_HOME/config.json`:
 Reload the daemon with `paseo reload`. Environment-variable overrides still require a restart because
 the launch environment remains authoritative. Lower values reduce machine pressure but make Git-backed workspace state and
 Git RPCs wait longer. See [Git process limits](data-model.md#git-process-limits) for defaults,
-semantics, and environment-variable overrides.
+reconciliation interval control, semantics, and environment-variable overrides.
 
 ### Agent Tool Catalog Measurement
 

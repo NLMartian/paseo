@@ -217,6 +217,11 @@ export const MutableDaemonConfigSchema = z
       .object({
         maxProcessesPerSecond: z.number().int().positive(),
         maxProcessConcurrency: z.number().int().positive(),
+        reconciliation: z
+          .object({
+            intervalMs: z.number().int().positive().nullable(),
+          })
+          .optional(),
       })
       .optional(),
     app: z.object({ baseUrl: z.string() }).optional(),
